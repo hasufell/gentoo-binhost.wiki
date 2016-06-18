@@ -1,0 +1,216 @@
+This document outlines my attempt to create a Gentoo Paludis based binary host (binhost) for production servers. The servers are docker hosts, so the configuration is very minimal.
+
+Before reading further you should make sure to have read the [http://paludis.exherbo.org/overview/pbins.html official documentation on Paludis binary packages].
+
+== Pbins ==
+
+The binary package format of Paludis is called 'pbin'. They are not like Portage binpkgs and share almost nothing in common, with the exception that they are also binary packages.
+
+Pbins consist of two components: the actual binary package and the corresponding metadata. The metadata is not stuffed into the binary package, but resides in a real repository which looks almost like an ebuild repository.
+
+In order to use this feature, make sure <code>sys-apps/paludis</code> is compiled with the <code>pbins</code> USE flag enabled.
+
+== Binhost setup ==
+
+First we set up a binhost. There are multiple ways to handle this. I chose to stuff this into a [https://github.com/hasufell/docker-gentoo-binhost docker-gentoo-binhost image], but you can also do that directly on the host. The docker image already has the configuration set up, including a webserver serving the binary packages. When using that image, you can skip most of the following parts and refer to the [https://github.com/hasufell/docker-gentoo-binhost/blob/master/README.md image README] instead.
+
+=== Configuration ===
+
+First we create the binhost repository which will hold the metadata. Also see the [http://paludis.exherbo.org/configuration/repositories/e.html e repository format] to see which keys and values are possible. Our configuraiton looks like this:
+
+'''/etc/paludis/repositories/binhost.conf'''
+
+ location = /usr/gentoo-binhost
+ distdir = /srv/binhost
+ format = e
+ names_cache = /var/cache/paludis/names
+ write_cache = /var/cache/paludis/metadata
+ 
+ use_manifest = ignore
+ manifest_hashes = SHA256 SHA512 WHIRLPOOL
+ thin_manifests = false
+ 
+ master_repository = gentoo
+ 
+ binary_destination = true
+ binary_distdir = ${distdir}
+ binary_keywords_filter = amd64 ~amd64
+ binary_uri_prefix = mirror://gentoo-binhost/
+
+Important setting here are <code>binary_distdir</code> which will hold the actual binary packages and will be served by a webserver, <code>binary_uri_prefix</code> which is important for the metadata to have usable remote fetch information and <code>location</code> which should be your actual git repository, because you will have to push to it.
+
+Now we create the necessary directories:
+
+<source lang='sh'>
+mkdir -p /usr/gentoo-binhost/profiles
+mkdir -p /srv/binhost
+chgrp paludisbuild /srv/binhost
+chmod g+w /srv/binhost
+</source>
+
+We also have to create a minimal profiles directory for our repository:
+
+'''/usr/gentoo-binhost/profiles/repo_name'''
+
+  gentoo-binhost
+
+=== Creating pbins ===
+
+Now we are ready to create pbins. There are also different ways to do that. We chose to create binary packages and then at the same time install them on the host system (or the docker image we are in). This also has a few drawbacks, but lets us verify linking consistency easily.
+
+Ofc you should first populate your sets and add them to the world file via:
+
+<source lang='sh'>
+cave update-world --set <setname>
+</source>
+
+Then we just reinstall pretty much everything with the side effect, that for every package a pbin is also created and used for the actual installation:
+
+<source lang='sh'>
+cave resolve -e world --via-binary '*/*' --resume-file ~/cave_resume
+</source>
+
+After that, we can check linking consistency:
+
+<source lang='sh'>
+cave fix-linkage -- --via-binary '*/*' --hide '*/*::gentoo-binhost' --resume-file ~/cave_resume_linkage
+</source>
+
+Whenever we want to update, we do:
+
+<source lang='sh'>
+cave sync
+cave resolve -c world --via-binary '*/*' --resume-file ~/cave_resume
+cave fix-linkage -- --via-binary '*/*' --hide '*/*::gentoo-binhost' --resume-file ~/cave_resume_linkage
+</source>
+
+Finally, we have to generate Manifests for all packages. If you just updated one package, you can do:
+
+<source lang='sh'>
+cave digest <cat/pkg> gentoo-binhost
+</source>
+
+If there are many, you might just want to force digest (re-)creation for all pbins. Something like:
+
+ for pkg in $(cave print-packages -r gentoo-binhost) ; do
+     cave digest ${pkg} gentoo-binhost
+ done
+
+=== Serving pbins ===
+
+Now we have to publish the pbin repository (the metadata), in our case this is <code>/usr/gentoo-binhost</code>. This should preferably be a git repository (or any other VCS) and be published somewhere all your nodes can fetch it from, e.g. [https://github.com/ GitHub].
+
+Let's initialize the repository:
+
+<source lang='sh'>
+cd /usr/gentoo-binhost
+git init
+git add -- .
+git commit -am "Initial commit"
+git remote add origin <remote-repo-url>
+git push -u origin master
+</source>
+
+Whenever you install, reinstall or update packages, you also have to do:
+
+<source lang='sh'>
+cd /usr/gentoo-binhost
+git add -- .
+git commit -am "<update-msg>"
+git push
+</source>
+
+Then we need to serve the actual binary packages. This can be done with a minimal nginx configuration like so:
+
+'''/etc/nginx/sites-enabled/binhost.conf'''
+
+<source>
+server {
+	listen       80;
+
+	access_log  /var/log/nginx/log/host.access.log  main;
+
+	location / {
+		root   /srv/binhost;
+		autoindex on;
+	}
+}
+</source>
+
+== Binclient setup ==
+
+If you have used the [https://github.com/hasufell/docker-gentoo-binhost docker-gentoo-binhost image] for the [[Paludis Binhost#Binhost_Setup|Binhost Setup]], you can use the following [https://github.com/hasufell/gentoo-server-config configuration] with minor changes (e.g. to <code>mirrors.conf</code> and <code>repositories/binhost.conf</code>) and [[#Installing packages|skip]] the following Configuration section.
+
+=== Configuration ===
+
+First, create the repository, similar as we did for the Binhost:
+
+'''/etc/paludis/repositories/binhost.conf'''
+
+ location = /usr/gentoo-binhost
+ sync = git+https://[USERNAME[:PASSWORD]@]SERVER[:PORT]/PATH
+ format = e
+ names_cache = /var/cache/paludis/names
+ write_cache = /var/cache/paludis/metadata
+ 
+ use_manifest = require
+ manifest_hashes = SHA256 SHA512 WHIRLPOOL
+ thin_manifests = false
+ 
+ master_repository = gentoo
+
+Then clone the repository:
+
+<source lang='sh'>
+git clone --depth=1 <repository-url> /usr/gentoo-binhost
+</source>
+
+Then adjust the mirrors, so we can fetch from our nginx server:
+
+'''/etc/paludis/mirrors.conf'''
+
+ gentoo-binhost http://<nginx-binhost-address>/
+ * ftp://sunsite.informatik.rwth-aachen.de/pub/Linux/gentoo
+
+In addition, if we want to make sure that ''really'' only binary packages are ever installed and the compiler is never used, we have to add a few mask/unmask entries:
+
+'''/etc/paludis/package_mask.conf.d/binhost.conf'''
+
+ # we don't use '*/*' on purpose, because it would require us to add
+ # '*/*::gentoo-binhost' to package_unmask.conf, which then means we cannot
+ # ever hardmask packages from gentoo-binhost
+ */*::gentoo
+ */*::myoverlay
+
+'''/etc/paludis/package_unmask.conf.d/binhost.conf'''
+
+ # these don't trigger actual builds, so it's safe to install
+ # on the client machines
+ sys-kernel/vanilla-sources
+
+=== Installing packages ===
+
+On the client machine, do:
+
+<source lang='sh'>
+cave resolve -e world --resume-file ~/cave_resume
+</source>
+
+Or install specific packages. Make sure to check for linking consistency or just apply the mask/unmask suggestion in the previous [[Paludis Binhost#Configuration_2|configuration section]] and always do a full {{c|-e world}} merge.
+
+== Syncing configuration ==
+
+If we want to sync the configuration between our clients (most certainly), we probably want <code>/etc/paludis</code> to be a git repository and push to a remote every node has access to. The binhost configuration should match exactly the ones from the nodes, except for the <code>/etc/paludis/repositories/binhost.conf</code> file.
+
+An example of such a configuration can be found [https://github.com/hasufell/gentoo-server-config here].
+
+== TODO/Problems/Uncertainties ==
+
+The exit code of paludis commands is inconsistent which may render your docker image broken. Also see the [http://paludis.exherbo.org/trac/ticket/1337 upstream bug report].
+
+== External resources ==
+
+* [https://github.com/hasufell/docker-gentoo-binhost Dockerized gentoo environment for developing Paludis pbins]
+* [https://github.com/hasufell/gentoo-server-config Paludis based config for minimal docker hosts]
+* [https://github.com/hasufell/gentoo-binhost Paludis based gentoo binhost for minimal docker host (pbin repository)]
+* [http://www.imagination-land.org/posts/2012-12-20-knowing-your-system---part-5---source-based-distributions%3A-the-binary-way.html Keruspe's blag: "The search is over: paludis’ pbins"]
