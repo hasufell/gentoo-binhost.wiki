@@ -1,0 +1,1 @@
+* [Gentoo binhost update guide](update-guide)
