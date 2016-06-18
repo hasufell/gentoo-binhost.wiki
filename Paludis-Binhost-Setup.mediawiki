@@ -139,7 +139,7 @@ server {
 
 == Binclient setup ==
 
-If you have used the [https://github.com/hasufell/docker-gentoo-binhost docker-gentoo-binhost image] for the [[Paludis Binhost#Binhost_Setup|Binhost Setup]], you can use the following [https://github.com/hasufell/gentoo-server-config configuration] with minor changes (e.g. to <code>mirrors.conf</code> and <code>repositories/binhost.conf</code>) and [[#Installing packages|skip]] the following Configuration section.
+If you have used the [https://github.com/hasufell/docker-gentoo-binhost docker-gentoo-binhost image] for the [[Paludis-Binhost-Setup#Binhost_setup|Binhost Setup]], you can use the following [https://github.com/hasufell/gentoo-server-config configuration] with minor changes (e.g. to <code>mirrors.conf</code> and <code>repositories/binhost.conf</code>) and [[Paludis-Binhost-Setup#Installing_packages|skip]] the following Configuration section.
 
 === Configuration ===
 
@@ -196,7 +196,7 @@ On the client machine, do:
 cave resolve -e world --resume-file ~/cave_resume
 </source>
 
-Or install specific packages. Make sure to check for linking consistency or just apply the mask/unmask suggestion in the previous [[Paludis Binhost#Configuration_2|configuration section]] and always do a full {{c|-e world}} merge.
+Or install specific packages. Make sure to check for linking consistency or just apply the mask/unmask suggestion in the previous [[Paludis-Binhost-Setup#Configuration-2|configuration section]] and always do a full <code>-e world</code> merge.
 
 == Syncing configuration ==
 
