@@ -1,1 +1,1 @@
-* [Gentoo binhost update guide](update-guide)
+* [Gentoo binhost update guide](Gentoo-binhost-update-guide)
