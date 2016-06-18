@@ -153,7 +153,7 @@ cave sync
 Now we have the following choices:
 
 * perform a world update
-* reinstall **all** packages
+* reinstall '''all''' packages
 * (re-)install a single package
 
 === Perform a world update ===
@@ -184,7 +184,7 @@ perl-cleaner --all -P paludis -- --resume-file ~/cave_resume
 
 == Update etc files ==
 
-We need to update configuration files in ///etc//. Also see [https://wiki.gentoo.org/wiki/Handbook:X86/Portage/Tools#dispatch-conf the gentoo dispatch-conf wiki page].
+We need to update configuration files in <code>/etc</code>. Also see [https://wiki.gentoo.org/wiki/Handbook:X86/Portage/Tools#dispatch-conf the gentoo dispatch-conf wiki page].
 
 <source lang="sh>
 dispatch-conf
