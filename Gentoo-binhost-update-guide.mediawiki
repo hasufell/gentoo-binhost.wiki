@@ -1,0 +1,192 @@
+This update guide is based on
+
+* [https://github.com/hasufell/gentoo-server-config Paludis based config for minimal docker hosts]
+* [https://github.com/hasufell/docker-gentoo-binhost Dockerized gentoo environment for developing paludis pbins]
+
+A complete guide on how this environment is set up can be seen [https://wiki.gentoo.org/wiki/Paludis/Binhost here].
+
+= Contents =
+
+__TOC__
+
+= Update binhost server packages =
+
+== Get into the binhost docker shell ==
+
+<source lang="sh>
+ssh <username>@<binhost>
+docker exec -ti binhost bash
+env-update
+. /etc/profile
+</source>
+
+== Make sure paludis has sufficient permissions ==
+
+<source lang="sh>
+chgrp paludisbuild /dev/tty
+</source>
+
+== Update the /etc/paludis git repository ==
+
+<source lang="sh>
+git -C /etc/paludis stash
+git -C /etc/paludis pull --ff-only origin master
+git -C /etc/paludis stash pop
+</source>
+
+== Update all ebuild repositories ==
+
+<source lang="sh>
+cave sync
+</source>
+
+== Read news ==
+
+<source lang="sh>
+eselect news list
+eselect news read <num>
+</source>
+
+== Check system for vulnerabilities ==
+
+<source lang="sh>
+glsa-check -l affected
+glsa-check -d <glsa-ID>
+</source>
+
+== Perform package installations ==
+
+Now we have several choices:
+
+* perform a world update
+* only perform security updates
+* install a specific package and add it to the server configuration
+* recompile an already installed package (e.g. because we changed CC/CFLAGS)
+
+=== Perform world update ===
+
+This will basically update the whole system.
+
+<source lang="sh>
+cave resolve -c world -b '*/*' --resume-file ~/cave_resume -x
+</source>
+
+=== Perform only security updates ===
+
+<source lang="sh>
+cave resolve -c security -b '*/*' --resume-file ~/cave_resume -x
+</source>
+
+=== Install a specific package ===
+
+First, we add the package to the server configuration, so binhost clients catch it up too:
+
+<source lang="sh>
+nano /etc/paludis/sets/server.conf # add app-misc/foo there
+git -C /etc/paludis add -- sets/server.conf
+git -C /etc/paludis commit -m "Added app-misc/foo"
+git -C /etc/paludis push origin master
+</source>
+
+Note that you should never do <code>git add -- .</code>, because we may have unstaged/untracked changes in this directory we never want to commit!
+
+Now we can carry out the actual package installation:
+
+<source lang="sh>
+cave resolve -z -1 app-misc/foo -b '*/*' --resume-file ~/cave_resume -x
+</source>
+
+=== Recompile an already installed package ===
+
+<source lang="sh>
+cave resolve -z -1 app-misc/foo -b '*/*' --hide '*/*::gentoo-binhost' --resume-file ~/cave_resume -x
+</source>
+
+== Fix post-install breakages ==
+
+After we have performed a world update or installed new packages etc. we need to fix dynamic linkage and any other possible post-install breakage that can occur.
+
+<source lang="sh>
+cave fix-linkage -x -- -b '*/*' --hide '*/*::gentoo-binhost' --resume-file ~/cave_resume
+haskell-updater -P paludis -- -b '*/*' --hide '*/*::gentoo-binhost' --resume-file ~/cave_resume
+perl-cleaner --all -P paludis -- -b '*/*' --hide '*/*::gentoo-binhost' --resume-file ~/cave_resume
+</source>
+
+== Update the pbin repository ==
+
+Now we need to update the pbin repository which holds the metadata:
+
+<source lang="sh>
+rm_pbin_digests
+update_pbin_digest
+git -C /usr/gentoo-binhost add -- .
+git -C /usr/gentoo-binhost commit -am "<commit-msg>"
+git -C /usr/gentoo-binhost push origin master
+</source>
+
+= Update a pbin client =
+
+== Enter client shell ==
+
+<source lang="sh>
+ssh <username>@<binclient>
+</source>
+
+== Update /etc/paludis git repository ==
+
+ 
+
+<source lang="sh>
+git -C /etc/paludis stash
+git -C /etc/paludis pull --ff-only origin master
+git -C /etc/paludis stash pop
+</source>
+
+== Update all ebuild repositories ==
+
+<source lang="sh>
+cave sync
+</source>
+
+== Perform installations ==
+
+Now we have the following choices:
+
+* perform a world update
+* reinstall **all** packages
+* (re-)install a single package
+
+=== Perform a world update ===
+
+<source lang="sh>
+cave resolve -c world --resume-file ~/cave_resume -x
+</source>
+
+=== Reinstall all packages ===
+
+<source lang="sh>
+cave resolve -e world --resume-file ~/cave_resume -x
+</source>
+
+=== (Re-)install a single package ===
+
+<source lang="sh>
+cave resolve -z -1 app-misc/foo --resume-file ~/cave_resume -x
+</source>
+
+== Fix post-install breakages ==
+
+<source lang="sh>
+cave fix-linkage -x -- --resume-file ~/cave_resume
+haskell-updater -P paludis -- --resume-file ~/cave_resume
+perl-cleaner --all -P paludis -- --resume-file ~/cave_resume
+</source>
+
+== Update etc files ==
+
+We need to update configuration files in ///etc//. Also see [https://wiki.gentoo.org/wiki/Handbook:X86/Portage/Tools#dispatch-conf the gentoo dispatch-conf wiki page].
+
+<source lang="sh>
+dispatch-conf
+</source>
+
